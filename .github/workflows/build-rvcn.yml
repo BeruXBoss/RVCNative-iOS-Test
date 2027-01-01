@@ -1,0 +1,79 @@
+name: Build RVC Native iOS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Fetch CPU source from upstream
+        run: |
+          chmod +x fetch_upstream.sh
+          ./fetch_upstream.sh
+
+      - name: Configure iOS arm64
+        run: >-
+          cmake -S . -B build/iphoneos
+          -DCMAKE_SYSTEM_NAME=iOS
+          -DCMAKE_OSX_SYSROOT=iphoneos
+          -DCMAKE_OSX_ARCHITECTURES=arm64
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build static library and C API smoke test
+        run: cmake --build build/iphoneos --config Release --verbose
+
+      - name: Verify C API symbols
+        shell: bash
+        run: |
+          set -euo pipefail
+          library=build/iphoneos/lib/librvcn.a
+          test -s "$library"
+          xcrun nm -gU "$library" > "$RUNNER_TEMP/rvcn-symbols.txt"
+          for symbol in \
+            rvcn_stream_config_init \
+            rvcn_stream_create \
+            rvcn_stream_get_info \
+            rvcn_stream_get_times \
+            rvcn_stream_set_pitch_shift \
+            rvcn_stream_set_speaker_id \
+            rvcn_stream_set_index \
+            rvcn_stream_reset \
+            rvcn_stream_process \
+            rvcn_stream_destroy; do
+            if ! grep -Fq "$symbol" "$RUNNER_TEMP/rvcn-symbols.txt"; then
+              echo "::error::Missing required symbol: $symbol"
+              exit 1
+            fi
+          done
+          grep -F 'rvcn_stream_' "$RUNNER_TEMP/rvcn-symbols.txt"
+          echo "Verified required rvcn_stream_* symbols in $library."
+
+      - name: Package source snapshot for VoiceTone integration
+        run: tar -czf "$RUNNER_TEMP/rvcn-ios-arm64-source.tar.gz" include/rvcn src LICENSE README.md
+
+      - name: Upload iOS arm64 static library
+        uses: actions/upload-artifact@v4
+        with:
+          name: librvcn-ios-arm64
+          path: build/iphoneos/lib/librvcn.a
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload source snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: rvcn-ios-arm64-source
+          path: ${{ runner.temp }}/rvcn-ios-arm64-source.tar.gz
+          if-no-files-found: error
+          retention-days: 30
