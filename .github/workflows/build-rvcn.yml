@@ -33,31 +33,55 @@ jobs:
       - name: Build static library and C API smoke test
         run: cmake --build build/iphoneos --config Release --verbose
 
+      - name: Configure iOS arm64e
+        run: >-
+          cmake -S . -B build/iphoneos-arm64e
+          -DCMAKE_SYSTEM_NAME=iOS
+          -DCMAKE_OSX_SYSROOT=iphoneos
+          -DCMAKE_OSX_ARCHITECTURES=arm64e
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build arm64e static library and C API smoke test
+        run: cmake --build build/iphoneos-arm64e --config Release --verbose
+
+      - name: Combine arm64 and arm64e libraries
+        run: |
+          set -euo pipefail
+          xcrun lipo -create \
+            build/iphoneos/lib/librvcn.a \
+            build/iphoneos-arm64e/lib/librvcn.a \
+            -output "$RUNNER_TEMP/librvcn-universal.a"
+          mv "$RUNNER_TEMP/librvcn-universal.a" build/iphoneos/lib/librvcn.a
+          xcrun lipo -info build/iphoneos/lib/librvcn.a
+
       - name: Verify C API symbols
         shell: bash
         run: |
           set -euo pipefail
           library=build/iphoneos/lib/librvcn.a
           test -s "$library"
-          xcrun nm -gU "$library" > "$RUNNER_TEMP/rvcn-symbols.txt"
-          for symbol in \
-            rvcn_stream_config_init \
-            rvcn_stream_create \
-            rvcn_stream_get_info \
-            rvcn_stream_get_times \
-            rvcn_stream_set_pitch_shift \
-            rvcn_stream_set_speaker_id \
-            rvcn_stream_set_index \
-            rvcn_stream_reset \
-            rvcn_stream_process \
-            rvcn_stream_destroy; do
-            if ! grep -Fq "$symbol" "$RUNNER_TEMP/rvcn-symbols.txt"; then
-              echo "::error::Missing required symbol: $symbol"
-              exit 1
-            fi
+          for arch in arm64 arm64e; do
+            xcrun nm -arch "$arch" -gU "$library" > "$RUNNER_TEMP/rvcn-symbols-$arch.txt"
+            for symbol in \
+              rvcn_stream_config_init \
+              rvcn_stream_create \
+              rvcn_stream_get_info \
+              rvcn_stream_get_times \
+              rvcn_stream_set_pitch_shift \
+              rvcn_stream_set_speaker_id \
+              rvcn_stream_set_index \
+              rvcn_stream_reset \
+              rvcn_stream_process \
+              rvcn_stream_destroy; do
+              if ! grep -Fq "$symbol" "$RUNNER_TEMP/rvcn-symbols-$arch.txt"; then
+                echo "::error::Missing $symbol in $arch slice."
+                exit 1
+              fi
+            done
+            grep -F 'rvcn_stream_' "$RUNNER_TEMP/rvcn-symbols-$arch.txt"
           done
-          grep -F 'rvcn_stream_' "$RUNNER_TEMP/rvcn-symbols.txt"
-          echo "Verified required rvcn_stream_* symbols in $library."
+          echo "Verified required rvcn_stream_* symbols in both universal archive slices."
 
       - name: Package source snapshot for VoiceTone integration
         run: tar -czf "$RUNNER_TEMP/rvcn-ios-arm64-source.tar.gz" include/rvcn src LICENSE README.md
