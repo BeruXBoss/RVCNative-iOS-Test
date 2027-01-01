@@ -4,7 +4,7 @@ CPU-only iOS static-library build of the RVC Native C API from [`w-okada/voice-c
 
 ## Included source
 
-`fetch_upstream.sh` retries the sparse clone up to three times, then copies the 18 CPU C API headers (`rvcn.h` and its 17 supporting headers) plus `rvcn_c.cpp`, `rvcn_stream.cpp`, and `rvcn_internal.hpp` from `src/engines/rvc/`. The source snapshot is intentionally fetched during the workflow rather than duplicated in this repository. Missing required files stop the build. The platform-specific TensorRT, DirectML, Metal, and ROCm backends are not compiled or copied.
+This repository vendors the 18 CPU C API headers (`rvcn.h` and its 17 supporting headers) plus `rvcn_c.cpp`, `rvcn_stream.cpp`, and `rvcn_internal.hpp` from `src/engines/rvc/`. `fetch_upstream.sh` retries a sparse clone up to three times and refreshes these files from branch `v.3`; missing required files stop the build. The platform-specific TensorRT, DirectML, Metal, and ROCm backends are not compiled or copied.
 
 The CMake build uses C++20, `-O3 -DNDEBUG`, `-march=armv8-a`, `-ffp-contract=off`, and libc++. It builds `librvcn.a` and a C ABI link smoke test. The smoke test does not run inference because model files are not part of this test repository.
 
